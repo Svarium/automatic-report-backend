@@ -9,6 +9,7 @@ from app.utils import (
     parse_completed_classes,
     parse_total_fraction,
     is_fraction_xy_complete,
+    parse_date,
     days_since,
     safe_round,
     school_id_from_filename,
@@ -80,6 +81,18 @@ MULTILINGUAL_COLUMN_MAP = {
     "Completed lessons": "Clases completas",
     "Lições concluídas": "Clases completas",
 
+    # Clases obligatorias completas
+    "Clases obligatorias completas": "Clases obligatorias completas",
+    "Completed required lessons": "Clases obligatorias completas",
+    "Required lessons completed": "Clases obligatorias completas",
+    "Lições obrigatórias concluídas": "Clases obligatorias completas",
+    "Aulas obrigatórias concluídas": "Clases obligatorias completas",
+
+    # Fecha de inscripción
+    "Fecha de inscripción": "Fecha de inscripción",
+    "Enrollment date": "Fecha de inscripción",
+    "Data de registro": "Fecha de inscripción",
+
     # Último progreso
     "Último progreso": "Último progreso (UTC-3)",
     "Latest Progress": "Último progreso (UTC-3)",
@@ -116,6 +129,45 @@ def _normalize_columns_and_school(df, filename):
         school_id = school_id_from_filename(filename)
 
     return df, school_id
+
+
+def _compute_enrollment_metrics(sub_df, has_mandatory_classes, now):
+    """Calcula mediana de fecha de inscripción, semanas promedio y ritmo semanal."""
+    if "enrollment_dt" not in sub_df.columns:
+        return {
+            "mandatory_classes_pace_percent_per_week": None,
+            "enrollment_reference_date": None,
+            "avg_weeks_enrolled": None,
+        }
+
+    valid_mask = sub_df["enrollment_dt"].notna()
+    if not valid_mask.any():
+        return {
+            "mandatory_classes_pace_percent_per_week": None,
+            "enrollment_reference_date": None,
+            "avg_weeks_enrolled": None,
+        }
+
+    valid_df = sub_df[valid_mask]
+    dates_series = pd.to_datetime(valid_df["enrollment_dt"])
+    median_ts = dates_series.median()
+    enrollment_reference_date = median_ts.strftime("%Y-%m-%d")
+
+    days_series = valid_df["enrollment_dt"].apply(lambda dt: max((now - dt).days, 0))
+    avg_weeks_enrolled = safe_round((days_series / 7.0).mean())
+
+    if has_mandatory_classes:
+        weeks_for_pace = days_series.apply(lambda d: max(d / 7.0, 1.0))
+        pace_series = valid_df["mandatory_classes_percent"] / weeks_for_pace
+        pace = safe_round(pace_series.mean())
+    else:
+        pace = None
+
+    return {
+        "mandatory_classes_pace_percent_per_week": pace,
+        "enrollment_reference_date": enrollment_reference_date,
+        "avg_weeks_enrolled": avg_weeks_enrolled,
+    }
 
 
 def analyze_report(file):
@@ -175,6 +227,10 @@ def analyze_report(file):
             "digital_vitality_30d_avg": 0.0,
             "recent_progress_15d_avg": 0.0,
             "mandatory_courses_full_completion_percent": None,
+            "mandatory_classes_avg_percent": None,
+            "mandatory_classes_pace_percent_per_week": None,
+            "enrollment_reference_date": None,
+            "avg_weeks_enrolled": None,
         }
         groups = []
     else:
@@ -211,6 +267,24 @@ def analyze_report(file):
 
             df_students["mandatory_all_done"] = df_students.apply(_check_mandatory_done, axis=1)
 
+        has_mandatory_classes = "Clases obligatorias completas" in df_students.columns
+        if has_mandatory_classes:
+            df_students["mandatory_classes_percent"] = df_students["Clases obligatorias completas"].apply(
+                parse_fraction
+            )
+            df_students["mandatory_classes_completed"] = df_students["Clases obligatorias completas"].apply(
+                parse_completed_classes
+            )
+            df_students["mandatory_classes_total"] = df_students["Clases obligatorias completas"].apply(
+                parse_total_fraction
+            )
+
+        has_enrollment_date = "Fecha de inscripción" in df_students.columns
+        if has_enrollment_date:
+            df_students["enrollment_dt"] = df_students["Fecha de inscripción"].apply(parse_date)
+
+        now = datetime.now()
+
         df_students["last_login_days"] = df_students["Último inicio de sesión (UTC-3)"].apply(days_since)
         df_students["last_progress_days"] = df_students["Último progreso (UTC-3)"].apply(days_since)
 
@@ -229,6 +303,15 @@ def analyze_report(file):
             )
         else:
             students_summary["mandatory_courses_full_completion_percent"] = None
+
+        if has_mandatory_classes:
+            students_summary["mandatory_classes_avg_percent"] = safe_round(
+                df_students["mandatory_classes_percent"].mean()
+            )
+        else:
+            students_summary["mandatory_classes_avg_percent"] = None
+
+        students_summary.update(_compute_enrollment_metrics(df_students, has_mandatory_classes, now))
 
         groups = []
         for route, gdf in df_students.groupby("Ruta"):
@@ -267,6 +350,19 @@ def analyze_report(file):
                 )
             else:
                 metrics["mandatory_courses_completion_percent"] = None
+
+            if has_mandatory_classes:
+                mandatory_classes_total = (
+                    int(gdf["mandatory_classes_total"].iloc[0]) if not gdf["mandatory_classes_total"].empty else 0
+                )
+                mandatory_classes_val = safe_round(gdf["mandatory_classes_completed"].mean())
+                metrics["mandatory_classes_completion_percent"] = (
+                    f"{mandatory_classes_val} de {mandatory_classes_total} clases obligatorias totales"
+                )
+            else:
+                metrics["mandatory_classes_completion_percent"] = None
+
+            metrics.update(_compute_enrollment_metrics(gdf, has_mandatory_classes, now))
 
             groups.append({
                 "route_name": route,

@@ -1,6 +1,7 @@
 from datetime import datetime
 import math
 import os
+import pandas as pd
 
 
 def school_id_from_filename(filename):
@@ -91,6 +92,28 @@ def is_fraction_xy_complete(value):
         return abs(x - y) < 1e-9
     except:
         return False
+
+
+def parse_date(value):
+    """
+    Convierte un valor de fecha (Timestamp, datetime o string) a datetime naive.
+    Devuelve None si está vacío, es NaT/NaN o no se puede parsear.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        if pd.isna(value):
+            return None
+        ts = pd.to_datetime(value, errors="coerce")
+        if pd.isna(ts) and isinstance(value, str):
+            ts = pd.to_datetime(value, errors="coerce", dayfirst=True)
+        if pd.isna(ts):
+            return None
+        if ts.tzinfo is not None:
+            ts = ts.tz_localize(None)
+        return ts.to_pydatetime()
+    except Exception:
+        return None
 
 
 def days_since(value):

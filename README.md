@@ -94,11 +94,13 @@ Soporta exportaciones automáticas en **Español, Inglés y Portugués**:
 | **Progreso de cursos obligatorios** | `Required courses progress` | `Progresso dos cursos obrigatórios` | Cursos obligatorios completos (`X/Y`) |
 | **Progreso en cursos** | `Progress in courses` | `Progresso nos cursos` | Cursos completos (`X/Y`) |
 | **Clases completas** | `Completed lessons` | `Lições concluídas` | Clases completas (`X/Y`) |
+| **Clases obligatorias completas** | `Completed required lessons` / `Required lessons completed` | `Lições obrigatórias concluídas` / `Aulas obrigatórias concluídas` | Clases obligatorias completas (`X/Y`) |
+| **Fecha de inscripción** | `Enrollment date` | `Data de registro` | Fecha de inscripción |
 | **Último progreso** | `Latest Progress` | `Último progresso` | Último progreso (UTC-3) |
 | **Último login** | `Last login` | `Último login` | Último inicio de sesión (UTC-3) |
 
 - **Nombre del colegio (`school.id`)**: En el formato nuevo no hay columna "Escuela". El nombre del colegio se toma del **nombre del archivo** subido (sin extensión, espacios al inicio/final eliminados). Se recomienda que los mentores guarden el reporte con el nombre correcto del colegio.
-- **Columnas ignoradas**: `Email`, `Documento` (`Document`), `Número` (`Number`), `Fecha de inscripción` (`Enrollment date` / `Data de registro`), `track_id`, `user_id`.
+- **Columnas ignoradas**: `Email`, `Documento` (`Document`), `Número` (`Number`), `track_id`, `user_id`.
 - **Validación defensiva**: Si al archivo le falta alguna de las columnas obligatorias para el cálculo, el backend responde con un mensaje de error detallado indicando los nombres esperados en cada idioma y las columnas detectadas.
 
 ### Tolerancia del sistema:
@@ -157,17 +159,22 @@ Cada grupo de estudiantes tiene las siguientes métricas:
 | `classes_completion_percent` | String con plantilla "{valor} de {clases_totales} clases totales". El valor es el promedio de clases completadas por alumno (se toma solo `X` de `"X/Y"`). | Denominador `Y` de `Clases completas` (más el valor actual que ya calculaba el backend) |
 | `courses_completion_percent` | String con plantilla "{valor} de {cursos_totales} cursos totales". El valor es el cálculo actual del backend para cursos. | Denominador `Y` de `Cursos completos` (más el valor actual que ya calculaba el backend) |
 | `mandatory_courses_completion_percent` | String con plantilla "{valor} de {total} cursos obligatorios totales" (misma lógica que `courses_completion_percent`, sobre obligatorios). Si no hay columna, `null`. | Columna `Progreso de cursos obligatorios` (`X/Y`) |
+| `mandatory_classes_completion_percent` | String con plantilla "{valor} de {total} clases obligatorias totales" (promedio de `X` sobre denominador `Y`). Si no hay columna, `null`. | Columna `Clases obligatorias completas` (`X/Y`) |
+| `mandatory_classes_pace_percent_per_week` | Ritmo promedio de avance semanal (% de clases obligatorias / semanas desde inscripción, mínimo 1 semana). Si falta alguna columna, `null`. | `Clases obligatorias completas` + `Fecha de inscripción` |
+| `enrollment_reference_date` | Mediana de la fecha de inscripción del grupo en formato `"YYYY-MM-DD"`. Si no hay columna o fechas válidas, `null`. | Columna `Fecha de inscripción` |
+| `avg_weeks_enrolled` | Promedio de semanas transcurridas desde la inscripción. Si no hay columna o fechas válidas, `null`. | Columna `Fecha de inscripción` |
 | `digital_vitality_30d_percent` | % de alumnos del grupo con login en los últimos **30** días | Columna `Último inicio de sesión (UTC-3)` |
 | `digital_vitality_15d_percent` | Igual que vitalidad digital, ventana de **15** días (campo adicional para el front) | Misma columna de login |
 | `recent_progress_15d_percent` | % de alumnos del grupo con progreso en los últimos **15** días | Columna `Último progreso (UTC-3)` |
 | `recent_progress_30d_percent` | Igual que progreso reciente, ventana de **30** días (campo adicional para el front) | Misma columna de progreso |
 
 **Nota importante (front)**: `classes_completion_percent` y `courses_completion_percent` vienen como **string con texto** (plantilla “X de Y … totales”).  
-`mandatory_courses_completion_percent` por grupo es un **string** (igual que cursos/clases). La **tasa de certificación** por obligatorios completos del colegio entero está en **`students.summary.mandatory_courses_full_completion_percent`** (número).
+`mandatory_courses_completion_percent` y `mandatory_classes_completion_percent` por grupo también son **strings** con la misma plantilla (o `null` si la columna no viene). En **`students.summary`** se incluyen la tasa de certificación por obligatorios completos (**`mandatory_courses_full_completion_percent`**), el promedio de avance en clases obligatorias (**`mandatory_classes_avg_percent`**), el ritmo semanal (**`mandatory_classes_pace_percent_per_week`**), la mediana de fecha de inscripción (**`enrollment_reference_date`**) y las semanas promedio (**`avg_weeks_enrolled`**).
 Ahora vienen como **string con texto** usando la plantilla:
 - `"{valor} de {total} clases totales"`
 - `"{valor} de {total} cursos totales"`
 - `mandatory_courses_completion_percent`: string `"{valor} de {total} cursos obligatorios totales"`; si no aplica, `null`.
+- `mandatory_classes_completion_percent`: string `"{valor} de {total} clases obligatorias totales"`; si no aplica, `null`.
 
 Para `classes_completion_percent`:
 1. Para cada alumno de la ruta, se toma `Clases completas` (ej: `"2/31"`) y se extrae solo `X` → `2`.
@@ -247,7 +254,11 @@ JSON estructurado con la siguiente arquitectura:
     "summary": {
       "digital_vitality_30d_avg": 75.5,
       "recent_progress_15d_avg": 60.2,
-      "mandatory_courses_full_completion_percent": 42.3
+      "mandatory_courses_full_completion_percent": 42.3,
+      "mandatory_classes_avg_percent": 68.4,
+      "mandatory_classes_pace_percent_per_week": 2.4,
+      "enrollment_reference_date": "2026-03-13",
+      "avg_weeks_enrolled": 28.5
     },
     "groups": [
       {
@@ -258,6 +269,10 @@ JSON estructurado con la siguiente arquitectura:
           "classes_completion_percent": "26.9 de 46 clases totales",
           "courses_completion_percent": "71.0 de 36 cursos totales",
           "mandatory_courses_completion_percent": "4.2 de 6 cursos obligatorios totales",
+          "mandatory_classes_completion_percent": "18.5 de 24 clases obligatorias totales",
+          "mandatory_classes_pace_percent_per_week": 2.5,
+          "enrollment_reference_date": "2026-03-13",
+          "avg_weeks_enrolled": 28.5,
           "digital_vitality_30d_percent": 80.0,
           "digital_vitality_15d_percent": 72.0,
           "recent_progress_15d_percent": 65.0,
@@ -272,6 +287,10 @@ JSON estructurado con la siguiente arquitectura:
           "classes_completion_percent": "29.7 de 46 clases totales",
           "courses_completion_percent": "78.3 de 40 cursos totales",
           "mandatory_courses_completion_percent": "5.0 de 6 cursos obligatorios totales",
+          "mandatory_classes_completion_percent": "20.1 de 24 clases obligatorias totales",
+          "mandatory_classes_pace_percent_per_week": 2.7,
+          "enrollment_reference_date": "2026-03-13",
+          "avg_weeks_enrolled": 28.5,
           "digital_vitality_30d_percent": 85.0,
           "digital_vitality_15d_percent": 78.0,
           "recent_progress_15d_percent": 70.0,
@@ -313,11 +332,11 @@ JSON estructurado con la siguiente arquitectura:
 ### Estructura de la respuesta explicada:
 
 - **`school`**: Información general del colegio y conteos totales
-- **`students.summary`**: Métricas agregadas de todos los alumnos (sin agrupar por ruta): vitalidad digital (30 d), progreso reciente (15 d) y, si el reporte trae cursos obligatorios, **`mandatory_courses_full_completion_percent`**: % de filas de alumnos del colegio con obligatorios **completos** (`X` = `Y` en `Progreso de cursos obligatorios`, con `Y > 0`). Si no hay columna, es `null`.
+- **`students.summary`**: Métricas agregadas de todos los alumnos (sin agrupar por ruta): vitalidad digital (30 d), progreso reciente (15 d), **`mandatory_courses_full_completion_percent`** (% de alumnos con obligatorios completos), **`mandatory_classes_avg_percent`** (promedio de avance % en clases obligatorias), **`mandatory_classes_pace_percent_per_week`** (ritmo semanal promedio en clases obligatorias), **`enrollment_reference_date`** (mediana de fecha de inscripción) y **`avg_weeks_enrolled`** (semanas promedio desde la inscripción). Si alguna columna opcional no viene en el archivo, su campo correspondiente es `null`.
 - **`students.groups`**: Array con un objeto por cada ruta de alumnos, incluyendo:
   - Nombre de la ruta y cantidad de estudiantes
-  - Métricas específicas de esa ruta (incluyendo `classes_completion_percent`)
-- **Importante**: `classes_completion_percent`, `courses_completion_percent` y `mandatory_courses_completion_percent` vienen como **string de texto** (plantilla “X de Y … totales”). Si el archivo no incluye cursos obligatorios, `mandatory_courses_completion_percent` es `null`.
+  - Métricas específicas de esa ruta (incluyendo `classes_completion_percent`, `mandatory_classes_completion_percent`, ritmo semanal y fechas de inscripción)
+- **Importante**: `classes_completion_percent`, `courses_completion_percent`, `mandatory_courses_completion_percent` y `mandatory_classes_completion_percent` vienen como **string de texto** (plantilla “X de Y … totales”). Si el archivo no incluye las columnas de obligatorios, esos campos son `null`.
 - **`teachers_pld.summary`**: Resumen de docentes (totales únicos y cuántos tienen al menos una certificación al 100%)
 - **`teachers_pld.teachers`**: Lista de docentes; cada uno tiene `name` y `plds` (array de certificaciones con `certification_name`, `progress_percent`, `certified`)
 - **`metadata`**: Información sobre cuándo se generó el reporte y parámetros usados
@@ -471,6 +490,7 @@ El proyecto incluye funciones helper para:
 - **`parse_completed_classes(value)`**: Devuelve `X` de `"X/Y"`
 - **`parse_total_fraction(value)`**: Devuelve `Y` de `"X/Y"` (como entero)
 - **`is_fraction_xy_complete(value)`**: `True` si `"X/Y"` tiene `X == Y` y `Y > 0` (obligatorios completos, sin parcial)
+- **`parse_date(value)`**: Convierte fechas (`Timestamp`, `datetime` o string) a `datetime` naive; devuelve `None` si está vacía o es inválida
 - **`days_since(date_str)`**: Calcula días transcurridos desde una fecha hasta hoy
 - **`safe_round(value)`**: Redondea valores de forma segura, manejando NaN y None
 - **`school_id_from_filename(filename)`**: Extrae el nombre del colegio desde el nombre del archivo (sin extensión, sin espacios al inicio/final)
@@ -504,6 +524,8 @@ Este backend está preparado para:
 - ✔ `classes_completion_percent` basado en la cantidad promedio de clases completadas (X en `Clases completas = "X/Y"`)
 - ✔ `courses_completion_percent` basado en columna `Cursos completos` (formato fracción)
 - ✔ `mandatory_courses_completion_percent` por grupo: string de avance en obligatorios (mismo formato que cursos)
+- ✔ `mandatory_classes_completion_percent` por grupo y `mandatory_classes_avg_percent` en summary: avance en clases obligatorias
+- ✔ Ritmo semanal (`mandatory_classes_pace_percent_per_week`), mediana de inscripción (`enrollment_reference_date`) y semanas promedio (`avg_weeks_enrolled`)
 - ✔ Cálculo de vitalidad digital y progreso reciente funcionando
 - ✔ Certificación docente basada en progreso 100%
 - ✔ Listo para producción / dashboards
